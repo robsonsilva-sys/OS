@@ -1031,10 +1031,15 @@
         }
 
         const clientsMerge = mergeRecords(clients, (clientsRes.data || []).map(rowToClient));
+        const autorizadasAntes = new Set(orders.filter(o => o.authorizedAt).map(o => o.id));
         const ordersMerge = mergeRecords(orders, (ordersRes.data || []).map(rowToOrder));
 
         clients = clientsMerge.list;
         orders = ordersMerge.list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        const novasAutorizacoes = orders.filter(o => o.authorizedAt && !autorizadasAntes.has(o.id));
+        if (novasAutorizacoes.length) {
+          alert('Cliente autorizou o serviço:\n\n' + novasAutorizacoes.map(o => `${o.number} — ${o.clientName} (${o.deviceBrand} ${o.deviceModel})`).join('\n'));
+        }
         osSeq = Math.max(osSeq, maxExistingOSNumber());
         try { localStorage.setItem(STORAGE_KEY_SEQ, String(osSeq)); } catch (e) {}
 
@@ -1292,6 +1297,7 @@
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-mono text-xs font-extrabold px-2 py-0.5 rounded-lg bg-slate-900 text-white">${esc(o.number)}</span>
               ${statusBadge(o.status)}
+              ${o.authorizedAt ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">Autorizado pelo cliente</span>' : ''}
               ${o.paid ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">Recibo Quitado</span>' : ''}
               <span class="text-xs text-slate-400">${new Date(o.createdAt).toLocaleDateString('pt-BR')}</span>
             </div>
@@ -2845,6 +2851,10 @@
 
     // Sincroniza com a nuvem ao abrir (mescla os dados, nunca apaga)
     setTimeout(async () => { await detectPhotoColumn(); cloudPullAll(true).then(openTrackingFromURL); }, 1200);
+
+    // Atualiza a loja sozinha (ex.: autorização do cliente aparece sem recarregar)
+    setInterval(() => { if (!document.hidden) cloudPullAll(true); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cloudPullAll(true); });
   </script>
 </body>
 </html>
