@@ -216,6 +216,15 @@
                 `}
               </div>
 
+              ${Array.isArray(os.photos) && os.photos.length ? `
+                <div>
+                  <p class="text-[11px] font-bold text-slate-500 mb-2">FOTOS DO APARELHO NA ENTRADA</p>
+                  <div class="grid grid-cols-3 gap-2">
+                    ${os.photos.map((url, i) => `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Foto ${i + 1} do aparelho" class="w-full aspect-square object-cover rounded-lg border border-slate-200" /></a>`).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
               <div class="rounded-xl bg-slate-50 border border-slate-100 p-3.5 text-xs space-y-1.5">
                 <div><strong class="text-slate-600">Defeito informado:</strong> ${esc(os.defect || '—')}</div>
                 <div><strong class="text-slate-600">Laudo / Serviço:</strong> ${esc(os.report || 'Em avaliação técnica')}</div>
