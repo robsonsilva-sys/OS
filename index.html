@@ -380,6 +380,16 @@
         <div class="space-y-2 border-t border-slate-100 pt-5">
           <h4 class="text-sm font-bold uppercase tracking-wider text-blue-600">3. Checklist de Entrada</h4>
           <div id="checklist-buttons" class="flex flex-wrap gap-2"></div>
+
+          <div class="flex items-center justify-between pt-2">
+            <span class="text-xs font-semibold text-slate-600">Fotos do aparelho</span>
+            <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold cursor-pointer hover:bg-blue-700">
+              <i data-lucide="camera" class="w-3.5 h-3.5"></i> Tirar foto
+              <input id="os-photo-input" type="file" accept="image/*" capture="environment" class="sr-only" onchange="addOSPhoto(event)" />
+            </label>
+          </div>
+          <p id="os-photo-status" class="hidden text-[11px] text-slate-500"></p>
+          <div id="os-photo-grid" class="grid grid-cols-3 md:grid-cols-4 gap-2"></div>
         </div>
 
         <!-- 4. RELATO, ORÇAMENTO E STATUS -->
@@ -729,6 +739,10 @@
     let clients = readStorage(STORAGE_KEY_CLIENTS).map(normalizeClient);
     let currentFilter = 'Todas';
     let selectedChecklist = [];
+    let selectedPhotos = [];
+    let osDraftId = '';
+    let photosColumnSupported = false; // ativado quando a coluna photos existe no banco
+    const OS_PHOTO_BUCKET = 'os-fotos';
     let patternSequence = [];
     let isDrawingPattern = false;
     let currentModelList = [];
@@ -795,6 +809,7 @@
         device_pass: o.devicePass,
         pattern: (o.pattern || []).map(Number),
         checklist: o.checklist || [],
+        ...(photosColumnSupported ? { photos: o.photos || [] } : {}),
         defect: o.defect,
         report: o.report,
         parts: o.parts,
@@ -829,6 +844,7 @@
         devicePass: r.device_pass,
         pattern: r.pattern,
         checklist: r.checklist,
+        photos: r.photos || [],
         defect: r.defect,
         report: r.report,
         parts: r.parts,
@@ -1154,6 +1170,7 @@
         devicePass: o.devicePass || '',
         pattern: Array.isArray(o.pattern) ? o.pattern : [],
         checklist: Array.isArray(o.checklist) ? o.checklist : [],
+        photos: Array.isArray(o.photos) ? o.photos : [],
         defect: o.defect || '',
         report: o.report || '',
         parts: o.parts || '',
@@ -1450,7 +1467,10 @@
       document.getElementById('os-form').reset();
       document.getElementById('os-id').value = editId || '';
       selectedChecklist = [];
+      selectedPhotos = [];
       patternSequence = [];
+      osDraftId = editId || 'ORD-' + Date.now() + Math.random().toString(36).slice(2, 5);
+      setPhotoStatus('');
 
       const orderToEdit = editId ? orders.find(x => x.id === editId) : null;
       if (editId && !orderToEdit) {
@@ -1475,6 +1495,7 @@
         document.getElementById('os-device-imei').value = o.deviceImei || '';
         document.getElementById('os-device-pass').value = o.devicePass || '';
         selectedChecklist = [...(o.checklist || [])];
+        selectedPhotos = [...(o.photos || [])];
         patternSequence = [...(o.pattern || [])];
         document.getElementById('os-defect').value = o.defect;
         document.getElementById('os-report').value = o.report || '';
@@ -1492,8 +1513,78 @@
       }
 
       renderChecklistButtons();
+      renderOSPhotos();
       renderPatternSVG();
       document.getElementById('modal-os-form').classList.remove('hidden');
+    }
+
+    function setPhotoStatus(msg) {
+      const el = document.getElementById('os-photo-status');
+      el.textContent = msg;
+      el.classList.toggle('hidden', !msg);
+    }
+
+    function renderOSPhotos() {
+      document.getElementById('os-photo-grid').innerHTML = selectedPhotos.map((url, i) => `
+        <div class="relative">
+          <img src="${esc(url)}" alt="Foto ${i + 1} do aparelho" class="w-full aspect-square object-cover rounded-xl border border-slate-200" />
+          <button type="button" onclick="removeOSPhoto(${i})" title="Remover foto" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/80 text-white text-xs font-bold">×</button>
+        </div>
+      `).join('');
+    }
+
+    function removeOSPhoto(i) {
+      selectedPhotos.splice(i, 1);
+      renderOSPhotos();
+    }
+
+    // Reduz a foto (lado maior de 1280px, JPEG) para ficar leve no banco
+    function compressImage(file, maxSide = 1280, quality = 0.8) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          canvas.toBlob(b => b ? resolve(b) : reject(new Error('Não foi possível preparar a imagem.')), 'image/jpeg', quality);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Arquivo de imagem inválido.')); };
+        img.src = url;
+      });
+    }
+
+    async function addOSPhoto(e) {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      setPhotoStatus('Enviando foto...');
+      try {
+        const blob = await compressImage(file);
+        const sb = await getSupabase();
+        const path = `${osDraftId}/${Date.now()}.jpg`;
+        const { error } = await sb.storage.from(OS_PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (error) throw error;
+        selectedPhotos.push(sb.storage.from(OS_PHOTO_BUCKET).getPublicUrl(path).data.publicUrl);
+        renderOSPhotos();
+        setPhotoStatus('Foto registrada. Clique em Salvar OS para gravar.');
+      } catch (err) {
+        setPhotoStatus('Não foi possível enviar a foto: ' + (err.message || err) + '. Verifique a internet e se o SQL supabase/migration_fotos_os.sql foi executado.');
+      }
+    }
+
+    async function detectPhotoColumn() {
+      try {
+        const sb = await getSupabase();
+        const { error } = await sb.from('orders').select('photos').limit(1);
+        photosColumnSupported = !error;
+      } catch (e) {
+        photosColumnSupported = false;
+      }
+      return photosColumnSupported;
     }
 
     function fillClientFromSelect() {
@@ -1539,7 +1630,7 @@
       const priceValue = Number(document.getElementById('os-price').value || 0);
 
       const payload = {
-        id: id || 'ORD-' + Date.now(),
+        id: id || osDraftId,
         number: existingOrder ? existingOrder.number : nextOSNumber(),
         createdAt: existingOrder ? existingOrder.createdAt : new Date().toISOString(),
         clientName,
@@ -1552,6 +1643,7 @@
         devicePass: document.getElementById('os-device-pass').value.trim(),
         pattern: [...patternSequence],
         checklist: [...selectedChecklist],
+        photos: [...selectedPhotos],
         defect: document.getElementById('os-defect').value.trim(),
         report: document.getElementById('os-report').value.trim(),
         parts: document.getElementById('os-parts').value.trim(),
@@ -1656,6 +1748,11 @@
 
           <div class="p-4 rounded-xl border border-slate-200 space-y-2 text-xs">
             <div><strong class="text-slate-700">Checklist de Entrada:</strong> ${o.checklist?.length ? esc(o.checklist.join(', ')) : 'Sem observações'}</div>
+            ${o.photos?.length ? `
+              <div class="pt-2 grid grid-cols-3 gap-2">
+                ${o.photos.map((url, i) => `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Foto ${i + 1} do aparelho" class="w-full aspect-square object-cover rounded-lg border border-slate-200" /></a>`).join('')}
+              </div>
+            ` : ''}
             <div><strong class="text-slate-700">Defeito Relatado:</strong> ${esc(o.defect)}</div>
             <div><strong class="text-slate-700">Laudo Técnico:</strong> ${esc(o.report || 'Em análise')}</div>
             <div><strong class="text-slate-700">Peças Utilizadas:</strong> ${esc(o.parts || 'Nenhuma')}</div>
@@ -2747,7 +2844,7 @@
     if (isAppUnlocked()) closeAccessGate(); else showAccessGate();
 
     // Sincroniza com a nuvem ao abrir (mescla os dados, nunca apaga)
-    setTimeout(() => { cloudPullAll(true).then(openTrackingFromURL); }, 1200);
+    setTimeout(async () => { await detectPhotoColumn(); cloudPullAll(true).then(openTrackingFromURL); }, 1200);
   </script>
 </body>
 </html>
