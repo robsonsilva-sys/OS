@@ -392,6 +392,32 @@
           <div id="os-photo-grid" class="grid grid-cols-3 md:grid-cols-4 gap-2"></div>
         </div>
 
+        <!-- TIPO DE SERVIÇO (TROCA DE PEÇAS OU REPARO DE PLACA) -->
+        <div class="space-y-3 border-t border-slate-100 pt-5">
+          <h4 class="text-sm font-bold uppercase tracking-wider text-blue-600">Tipo de Serviço</h4>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="svc-troca" onclick="selectServiceType('Troca de peças')" class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition">Troca de peças / insumos</button>
+            <button type="button" id="svc-placa" onclick="selectServiceType('Reparo de placa')" class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition">Reparo de placa</button>
+          </div>
+          <div id="board-panel" class="hidden space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+            <p class="text-[11px] text-amber-900">Para reparo de placa, o cliente precisa autorizar o termo com os riscos na página de acompanhamento antes da execução.</p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Área / componente afetado *</label>
+                <input id="os-board-area" type="text" placeholder="Ex: Circuito de carga, CI de áudio, linha de imagem" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Procedimento previsto</label>
+                <input id="os-board-procedure" type="text" placeholder="Ex: Troca de CI, microssoldagem, troca de conector" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Diagnóstico técnico da placa</label>
+              <textarea id="os-board-diagnosis" rows="2" placeholder="Ex: Curto na linha de 3,7V, consumo de 900mA" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"></textarea>
+            </div>
+          </div>
+        </div>
+
         <!-- 4. RELATO, ORÇAMENTO E STATUS -->
         <div class="space-y-3 border-t border-slate-100 pt-5">
           <h4 class="text-sm font-bold uppercase tracking-wider text-blue-600">4. Relato Técnico, Orçamento & Status</h4>
@@ -741,8 +767,15 @@
     let selectedChecklist = [];
     let selectedPhotos = [];
     let osDraftId = '';
-    let photosColumnSupported = false; // ativado quando a coluna photos existe no banco
+    let extraColumnsSupported = false; // ativado quando as colunas novas (fotos, tipo de serviço) existem no banco
     const OS_PHOTO_BUCKET = 'os-fotos';
+    let selectedServiceType = 'Troca de peças';
+    const BOARD_RISKS = [
+      'Estou ciente de que o reparo em placa envolve solda, aquecimento e remoção de componentes, o que pode causar danos adicionais ao aparelho.',
+      'Estou ciente de que o aparelho pode não voltar a funcionar, ou ter funções comprometidas, mesmo com um reparo bem executado.',
+      'Estou ciente de que podem existir defeitos ocultos ou componentes danificados só visíveis após a abertura, e que qualquer serviço adicional depende de nova autorização.',
+      'Estou ciente de que a garantia cobre somente o componente reparado, não o restante da placa, e que pode haver perda de dados, por isso fiz backup.'
+    ];
     let patternSequence = [];
     let isDrawingPattern = false;
     let currentModelList = [];
@@ -809,7 +842,12 @@
         device_pass: o.devicePass,
         pattern: (o.pattern || []).map(Number),
         checklist: o.checklist || [],
-        ...(photosColumnSupported ? { photos: o.photos || [] } : {}),
+        ...(extraColumnsSupported ? {
+          photos: o.photos || [],
+          service_type: o.serviceType || 'Troca de peças',
+          board_repair: o.boardRepair || {},
+          authorized_term: o.authorizedTerm || ''
+        } : {}),
         defect: o.defect,
         report: o.report,
         parts: o.parts,
@@ -845,6 +883,9 @@
         pattern: r.pattern,
         checklist: r.checklist,
         photos: r.photos || [],
+        serviceType: r.service_type || 'Troca de peças',
+        boardRepair: r.board_repair || {},
+        authorizedTerm: r.authorized_term || '',
         defect: r.defect,
         report: r.report,
         parts: r.parts,
@@ -1176,6 +1217,9 @@
         pattern: Array.isArray(o.pattern) ? o.pattern : [],
         checklist: Array.isArray(o.checklist) ? o.checklist : [],
         photos: Array.isArray(o.photos) ? o.photos : [],
+        serviceType: o.serviceType || 'Troca de peças',
+        boardRepair: o.boardRepair && typeof o.boardRepair === 'object' ? o.boardRepair : {},
+        authorizedTerm: o.authorizedTerm || '',
         defect: o.defect || '',
         report: o.report || '',
         parts: o.parts || '',
@@ -1474,6 +1518,7 @@
       document.getElementById('os-id').value = editId || '';
       selectedChecklist = [];
       selectedPhotos = [];
+      selectedServiceType = 'Troca de peças';
       patternSequence = [];
       osDraftId = editId || 'ORD-' + Date.now() + Math.random().toString(36).slice(2, 5);
       setPhotoStatus('');
@@ -1502,6 +1547,10 @@
         document.getElementById('os-device-pass').value = o.devicePass || '';
         selectedChecklist = [...(o.checklist || [])];
         selectedPhotos = [...(o.photos || [])];
+        selectedServiceType = o.serviceType || 'Troca de peças';
+        document.getElementById('os-board-area').value = o.boardRepair?.area || '';
+        document.getElementById('os-board-procedure').value = o.boardRepair?.procedure || '';
+        document.getElementById('os-board-diagnosis').value = o.boardRepair?.diagnosis || '';
         patternSequence = [...(o.pattern || [])];
         document.getElementById('os-defect').value = o.defect;
         document.getElementById('os-report').value = o.report || '';
@@ -1520,6 +1569,7 @@
 
       renderChecklistButtons();
       renderOSPhotos();
+      renderServiceType();
       renderPatternSVG();
       document.getElementById('modal-os-form').classList.remove('hidden');
     }
@@ -1537,6 +1587,20 @@
           <button type="button" onclick="removeOSPhoto(${i})" title="Remover foto" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/80 text-white text-xs font-bold">×</button>
         </div>
       `).join('');
+    }
+
+    function selectServiceType(tipo) {
+      selectedServiceType = tipo;
+      renderServiceType();
+    }
+
+    function renderServiceType() {
+      const placa = selectedServiceType === 'Reparo de placa';
+      const ativo = 'bg-blue-600 text-white border-blue-600';
+      const inativo = 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100';
+      document.getElementById('svc-troca').className = `px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${placa ? inativo : ativo}`;
+      document.getElementById('svc-placa').className = `px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${placa ? ativo : inativo}`;
+      document.getElementById('board-panel').classList.toggle('hidden', !placa);
     }
 
     function removeOSPhoto(i) {
@@ -1582,15 +1646,15 @@
       }
     }
 
-    async function detectPhotoColumn() {
+    async function detectExtraColumns() {
       try {
         const sb = await getSupabase();
-        const { error } = await sb.from('orders').select('photos').limit(1);
-        photosColumnSupported = !error;
+        const { error } = await sb.from('orders').select('photos,service_type,board_repair,authorized_term').limit(1);
+        extraColumnsSupported = !error;
       } catch (e) {
-        photosColumnSupported = false;
+        extraColumnsSupported = false;
       }
-      return photosColumnSupported;
+      return extraColumnsSupported;
     }
 
     function fillClientFromSelect() {
@@ -1607,6 +1671,12 @@
       const brand = document.getElementById('os-device-brand').value;
       if (!brand) {
         alert('Selecione a marca do aparelho.');
+        return;
+      }
+      const placa = selectedServiceType === 'Reparo de placa';
+      const boardArea = document.getElementById('os-board-area').value.trim();
+      if (placa && !boardArea) {
+        alert('Informe a área ou componente afetado da placa.');
         return;
       }
 
@@ -1650,6 +1720,13 @@
         pattern: [...patternSequence],
         checklist: [...selectedChecklist],
         photos: [...selectedPhotos],
+        serviceType: selectedServiceType,
+        boardRepair: placa ? {
+          area: boardArea,
+          procedure: document.getElementById('os-board-procedure').value.trim(),
+          diagnosis: document.getElementById('os-board-diagnosis').value.trim()
+        } : {},
+        authorizedTerm: existingOrder ? existingOrder.authorizedTerm : '',
         defect: document.getElementById('os-defect').value.trim(),
         report: document.getElementById('os-report').value.trim(),
         parts: document.getElementById('os-parts').value.trim(),
@@ -1747,13 +1824,14 @@
             </div>
             <p class="text-[11px] mt-1 ${o.authorizedAt ? 'text-emerald-800' : 'text-amber-800'}">
               ${o.authorizedAt
-                ? `Autorizado em ${esc(new Date(o.authorizedAt).toLocaleString('pt-BR'))} por ${esc(o.authorizedBy || 'cliente')}, na página de acompanhamento.`
+                ? `Autorizado em ${esc(new Date(o.authorizedAt).toLocaleString('pt-BR'))} por ${esc(o.authorizedBy || 'cliente')}, na página de acompanhamento.${o.authorizedTerm === 'Reparo de placa' ? ' Termo de reparo de placa aceito com os riscos informados.' : ''}`
                 : 'Aguardando autorização na página de acompanhamento enviada ao cliente.'}
             </p>
           </div>
 
           <div class="p-4 rounded-xl border border-slate-200 space-y-2 text-xs">
             <div><strong class="text-slate-700">Checklist de Entrada:</strong> ${o.checklist?.length ? esc(o.checklist.join(', ')) : 'Sem observações'}</div>
+            <div><strong class="text-slate-700">Tipo de serviço:</strong> ${esc(o.serviceType || 'Troca de peças')}${o.serviceType === 'Reparo de placa' ? ` — Área: ${esc(o.boardRepair?.area || '—')}${o.boardRepair?.procedure ? ` • Procedimento: ${esc(o.boardRepair.procedure)}` : ''}${o.boardRepair?.diagnosis ? ` • Diagnóstico: ${esc(o.boardRepair.diagnosis)}` : ''}` : ''}</div>
             ${o.photos?.length ? `
               <div class="pt-2 grid grid-cols-3 gap-2">
                 ${o.photos.map((url, i) => `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Foto ${i + 1} do aparelho" class="w-full aspect-square object-cover rounded-lg border border-slate-200" /></a>`).join('')}
@@ -2173,6 +2251,19 @@
           <div style="font-size:${isThermal ? '9.5px' : '10.5px'}; border-top: 1px dashed #000; padding-top: 8px; margin-bottom: 24px;">
             <strong>TERMO DE GARANTIA (90 DIAS):</strong> Garantia legal de 90 dias (Art. 26 do CDC) exclusiva para o serviço executado e peças substituídas. A garantia não cobre mau uso, quedas, contato com líquidos, rompimento de lacre ou intervenção de terceiros.
           </div>
+
+          ${!isReceipt && o.serviceType === 'Reparo de placa' ? `
+          <div style="font-size:${isThermal ? '9.5px' : '10.5px'}; border-top: 1px dashed #000; padding-top: 8px; margin-bottom: 12px;">
+            <strong>TERMO DE AUTORIZAÇÃO PARA REPARO DE PLACA:</strong><br/>
+            <strong>Área afetada:</strong> ${esc(o.boardRepair?.area || '—')}<br/>
+            <strong>Procedimento:</strong> ${esc(o.boardRepair?.procedure || '—')}<br/>
+            <strong>Diagnóstico:</strong> ${esc(o.boardRepair?.diagnosis || '—')}<br/>
+            Autorizo a intervenção na placa deste aparelho, ciente dos riscos abaixo:<br/>
+            ${BOARD_RISKS.map(r => `• ${esc(r)}<br/>`).join('')}
+            ${o.authorizedAt && o.authorizedTerm === 'Reparo de placa'
+              ? `<strong>Aceito pelo cliente em ${esc(new Date(o.authorizedAt).toLocaleString('pt-BR'))}</strong>`
+              : '<strong>Aceite do cliente:</strong> ____________________________________'}
+          </div>` : ''}
 
           <div style="display:flex; justify-content:space-between; gap:16px; margin-top:28px; text-align:center;">
             <div style="flex:1; border-top:1px solid #000; padding-top:4px; font-size:10px;">
@@ -2850,7 +2941,7 @@
     if (isAppUnlocked()) closeAccessGate(); else showAccessGate();
 
     // Sincroniza com a nuvem ao abrir (mescla os dados, nunca apaga)
-    setTimeout(async () => { await detectPhotoColumn(); cloudPullAll(true).then(openTrackingFromURL); }, 1200);
+    setTimeout(async () => { await detectExtraColumns(); cloudPullAll(true).then(openTrackingFromURL); }, 1200);
 
     // Atualiza a loja sozinha (ex.: autorização do cliente aparece sem recarregar)
     setInterval(() => { if (!document.hidden) cloudPullAll(true); }, 30000);

@@ -98,6 +98,13 @@
       address: 'Rua Presidente Quaresma, 887 — Lagoa Seca'
     };
 
+    const BOARD_RISKS = [
+      'Estou ciente de que o reparo em placa envolve solda, aquecimento e remoção de componentes, o que pode causar danos adicionais ao aparelho.',
+      'Estou ciente de que o aparelho pode não voltar a funcionar, ou ter funções comprometidas, mesmo com um reparo bem executado.',
+      'Estou ciente de que podem existir defeitos ocultos ou componentes danificados só visíveis após a abertura, e que qualquer serviço adicional depende de nova autorização.',
+      'Estou ciente de que a garantia cobre somente o componente reparado, não o restante da placa, e que pode haver perda de dados, por isso fiz backup.'
+    ];
+
     const STEPS = ['Aberta', 'Em Manutenção', 'Aguardando Peça', 'Pronta para Retirada', 'Entregue'];
     let live = { active: false, number: '', timer: null };
     let currentOS = null;
@@ -160,6 +167,7 @@
       const podeBaixar = pago && os.status === 'Entregue';
       const metodo = metodoInfo(os.payment_method);
       const autorizado = !!os.authorized_at;
+      const placa = os.service_type === 'Reparo de placa';
 
       document.getElementById('resultado').innerHTML = `
         <section class="fade-in bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
@@ -201,15 +209,36 @@
                   <div class="flex items-center gap-2 text-xs font-bold text-emerald-900">
                     <i data-lucide="shield-check" class="w-4 h-4"></i> Serviço autorizado
                   </div>
-                  <p class="text-[11px] text-emerald-800 mt-1">Autorizado em ${esc(when(os.authorized_at))} por ${esc(os.authorized_by || 'cliente')}.</p>
+                  <p class="text-[11px] text-emerald-800 mt-1">Autorizado em ${esc(when(os.authorized_at))} por ${esc(os.authorized_by || 'cliente')}.${os.authorized_term === 'Reparo de placa' ? ' Termo de reparo de placa aceito com os riscos informados.' : ''}</p>
                 ` : `
                   <div class="flex items-center gap-2 text-xs font-bold text-blue-900">
-                    <i data-lucide="shield-alert" class="w-4 h-4"></i> Autorize a execução do serviço
+                    <i data-lucide="shield-alert" class="w-4 h-4"></i> ${placa ? 'Termo de autorização para reparo de placa' : 'Autorize a execução do serviço'}
                   </div>
+                  ${placa ? `
+                    <div class="mt-2 text-[11px] text-blue-900 space-y-0.5">
+                      <p><strong>Área afetada:</strong> ${esc(os.board_repair?.area || '—')}</p>
+                      <p><strong>Procedimento:</strong> ${esc(os.board_repair?.procedure || '—')}</p>
+                      <p><strong>Diagnóstico:</strong> ${esc(os.board_repair?.diagnosis || '—')}</p>
+                    </div>
+                    <p class="mt-2 text-[11px] text-blue-900">Autorizo a RobinhoNetCell a intervir na placa deste aparelho para corrigir o defeito acima, ciente dos riscos abaixo. Qualquer serviço adicional depende de nova autorização.</p>
+                    <div class="mt-2 space-y-1.5">
+                      ${BOARD_RISKS.map(r => `
+                        <label class="flex items-start gap-2 text-[11px] text-blue-900 cursor-pointer">
+                          <input type="checkbox" class="risco mt-0.5 w-4 h-4 accent-emerald-700" />
+                          <span>${esc(r)}</span>
+                        </label>
+                      `).join('')}
+                    </div>
+                    <label class="flex items-start gap-2 mt-3 text-[11px] text-blue-900 font-semibold cursor-pointer">
+                      <input id="autorizo" type="checkbox" class="mt-0.5 w-4 h-4 accent-emerald-700" />
+                      <span>Li o termo, concordo com todos os riscos acima e autorizo o reparo de placa.</span>
+                    </label>
+                  ` : `
                   <label class="flex items-start gap-2 mt-2 text-[11px] text-blue-900 cursor-pointer">
                     <input id="autorizo" type="checkbox" class="mt-0.5 w-4 h-4 accent-emerald-700" />
                     <span>Li e autorizo a RobinhoNetCell a executar o serviço neste aparelho, conforme o laudo informado.</span>
                   </label>
+                  `}
                   <button id="btn-autorizar" onclick="autorizarServico()" class="mt-3 w-full py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 disabled:opacity-60">
                     Autorizar serviço
                   </button>
@@ -285,6 +314,11 @@
         alert('Marque a opção de autorização antes de continuar.');
         return;
       }
+      const placa = currentOS && currentOS.service_type === 'Reparo de placa';
+      if (placa && !Array.from(document.querySelectorAll('.risco')).every(c => c.checked)) {
+        alert('Marque todos os riscos do termo antes de autorizar o reparo de placa.');
+        return;
+      }
       if (!currentOS) return;
       if (btn) { btn.disabled = true; btn.textContent = 'Enviando autorização...'; }
       try {
@@ -299,7 +333,8 @@
           },
           body: JSON.stringify({
             authorized_at: new Date().toISOString(),
-            authorized_by: currentOS.client_name || 'Cliente'
+            authorized_by: currentOS.client_name || 'Cliente',
+            ...(placa ? { authorized_term: 'Reparo de placa' } : {})
           })
         });
         if (!r.ok) {
